@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>주식 평단가/분할매수 계산기</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6; margin: 0; padding: 20px; background-color: #f4f7f6; color: #333; }
+        .container { max-width: 800px; margin: auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { font-size: 1.5rem; text-align: center; border-bottom: 2px solid #2c3e50; padding-bottom: 10px; }
+        .controls { display: flex; justify-content: space-between; margin-bottom: 20px; align-items: center; background: #eef2f5; padding: 15px; border-radius: 4px; gap: 10px; flex-wrap: wrap; }
+        .tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        .tab-btn { padding: 10px 15px; border: none; background: #e0e0e0; cursor: pointer; border-radius: 4px; font-weight: bold; transition: 0.3s; }
+        .tab-btn.active { background: #2c3e50; color: #fff; }
+        .panel { display: none; padding: 15px; border: 1px solid #ddd; border-radius: 4px; background: #fafafa; }
+        .panel.active { display: block; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9em; }
+        input, select { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        button { padding: 10px 15px; border: none; background: #27ae60; color: #fff; cursor: pointer; border-radius: 4px; font-weight: bold; width: 100%; margin-top: 10px; }
+        button:hover { background: #219150; }
+        button.add-btn { background: #3498db; width: auto; }
+        button.auto-btn { background: #8e44ad; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; margin-bottom: 20px; font-size: 0.9em; }
+        th, td { padding: 10px; border: 1px solid #ddd; text-align: center; }
+        th { background: #2c3e50; color: #fff; }
+        .result-box { margin-top: 20px; padding: 15px; background: #e8f8f5; border-left: 5px solid #1abc9c; }
+        .action-btn { padding: 5px 10px; margin: 2px; font-size: 0.8em; width: auto; }
+        .edit-btn { background: #f39c12; }
+        .delete-btn { background: #e74c3c; }
+        canvas { background: #fff; border: 1px solid #ccc; width: 100%; height: 250px; border-radius: 4px; display: none; margin-top: 20px;}
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📈 통합 평단가 계산기 v2.0</h1>
+    
+    <div class="controls">
+        <div style="flex: 2; min-width: 200px;">
+            <label for="stock_name">📌 종목명</label>
+            <input type="text" id="stock_name" placeholder="예: 삼성전자, AAPL, QQQ">
+        </div>
+        <div style="flex: 1; min-width: 100px;">
+            <label for="currency">통화</label>
+            <select id="currency">
+                <option value="KRW">원 (KRW)</option>
+                <option value="USD">달러 (USD)</option>
+            </select>
+        </div>
+        <div id="edit-indicator" style="color: #e74c3c; font-weight: bold; display: none; width: 100%;">※ 데이터 수정 모드 활성화 됨</div>
+    </div>
+
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('normal')">일반 물타기</button>
+        <button class="tab-btn" onclick="switchTab('daily')">적립식 매수</button>
+        <button class="tab-btn" onclick="switchTab('split')">분할 매수 시뮬레이션</button>
+        <button class="tab-btn" onclick="switchTab('history')">내역 관리</button>
+    </div>
+
+    <div id="normal" class="panel active">
+        <h3>일반 물타기 (기존 보유 + 신규 매수)</h3>
+        <div class="grid-2">
+            <div class="form-group"><label>기존 평단가</label><input type="number" id="n_old_price" min="0" value="0"></div>
+            <div class="form-group"><label>기존 보유 수량</label><input type="number" id="n_old_qty" min="0" value="0"></div>
+            <div class="form-group"><label>신규 매수 단가</label><input type="number" id="n_new_price" min="0"></div>
+            <div class="form-group"><label>신규 매수 수량</label><input type="number" id="n_new_qty" min="0"></div>
+        </div>
+        <button onclick="calcNormal()">계산 및 내역 저장</button>
+        <div id="n_result" class="result-box" style="display:none;"></div>
+    </div>
+
+    <div id="daily" class="panel">
+        <h3>매일 적립식 매수</h3>
+        <div class="grid-2" style="background: #f9ebea; padding: 10px; border-radius: 4px; margin-bottom: 15px;">
+            <div class="form-group"><label>현재 평단가 (기본값 0)</label><input type="number" id="d_old_price" min="0" value="0"></div>
+            <div class="form-group"><label>현재 보유량 (기본값 0)</label><input type="number" id="d_old_qty" min="0" value="0"></div>
+        </div>
+        <div class="grid-2">
+            <div class="form-group"><label>1일 투자 금액</label><input type="number" id="d_amount" min="0"></div>
+            <div class="form-group"><label>투자 일수 (일)</label><input type="number" id="d_days" min="1"></div>
+        </div>
+        <div class="form-group"><label>예상 평균 체결 단가</label><input type="number" id="d_avg_price" min="0"></div>
+        <button onclick="calcDaily()">계산 및 내역 저장</button>
+        <div id="d_result" class="result-box" style="display:none;"></div>
+    </div>
+
+    <div id="split" class="panel">
+        <h3>분할 매수 시뮬레이션 및 차트</h3>
+        
+        <div style="background: #ebdef0; padding: 15px; border-radius: 4px; margin-bottom: 15px;">
+            <h4 style="margin-top:0; color: #6c3483;">⚙️ 10회차 자동 생성기</h4>
+            <div class="grid-2">
+                <div class="form-group"><label>최초 진입 단가</label><input type="number" id="auto_price" min="0" placeholder="예: 100000"></div>
+                <div class="form-group"><label>매수 간격 하락률 (%)</label><input type="number" id="auto_rate" min="0" step="0.1" placeholder="예: 5 (5% 하락시마다)"></div>
+                <div class="form-group"><label>1회 매수 수량</label><input type="number" id="auto_qty" min="1" placeholder="예: 10"></div>
+            </div>
+            <button class="auto-btn" onclick="generateAutoSplit()">설정값으로 10회차 표 자동 채우기</button>
+        </div>
+
+        <table id="split_table">
+            <thead><tr><th>회차</th><th>매수 단가</th><th>매수 수량</th><th>삭제</th></tr></thead>
+            <tbody id="split_body"></tbody>
+        </table>
+        
+        <div style="text-align: right;">
+            <button class="add-btn" onclick="addSplitRow()">+ 빈 회차 추가</button>
+        </div>
+        
+        <button onclick="calcSplitAndDraw()">시뮬레이션 계산 및 차트 업데이트</button>
+        <div id="s_result" class="result-box" style="display:none;"></div>
+        <canvas id="chartCanvas"></canvas>
+    </div>
+
+    <div id="history" class="panel">
+        <h3>저장된 계산 내역</h3>
+        <table id="history_table">
+            <thead><tr><th>날짜</th><th>종목명</th><th>유형</th><th>최종 평단가</th><th>총 수량</th><th>관리</th></tr></thead>
+            <tbody id="history_body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let historyData = [];
+    let currentEditId = null;
+    let splitCount = 0;
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        event.target.classList.add('active');
+    }
+
+    function getCurrency() { return document.getElementById('currency').value === 'KRW' ? '₩' : '$'; }
+    function getStockName() { return document.getElementById('stock_name').value.trim() || '미지정'; }
+
+    function saveHistory(type, avgPrice, totalQty, totalAmt, rawData) {
+        const timestamp = new Date().toLocaleString();
+        const record = {
+            id: currentEditId || Date.now(),
+            date: timestamp,
+            stockName: getStockName(),
+            type: type,
+            avgPrice: avgPrice,
+            totalQty: totalQty,
+            totalAmt: totalAmt,
+            rawData: rawData
+        };
+
+        if (currentEditId) {
+            const index = historyData.findIndex(h => h.id === currentEditId);
+            if(index !== -1) historyData[index] = record;
+            currentEditId = null;
+            document.getElementById('edit-indicator').style.display = 'none';
+        } else {
+            historyData.push(record);
+        }
+        renderHistory();
+    }
+
+    // 1. 일반 물타기
+    function calcNormal() {
+        const op = parseFloat(document.getElementById('n_old_price').value) || 0;
+        const oq = parseFloat(document.getElementById('n_old_qty').value) || 0;
+        const np = parseFloat(document.getElementById('n_new_price').value) || 0;
+        const nq = parseFloat(document.getElementById('n_new_qty').value) || 0;
+
+        if (oq + nq === 0) return alert("보유 수량 또는 신규 매수 수량을 입력하십시오.");
+
+        const totalAmt = (op * oq) + (np * nq);
+        const totalQty = oq + nq;
+        const avgPrice = totalAmt / totalQty;
+
+        const resBox = document.getElementById('n_result');
+        resBox.style.display = 'block';
+        resBox.innerHTML = `<strong>종목명:</strong> ${getStockName()}<br>
+                            <strong>최종 평단가:</strong> ${getCurrency()}${avgPrice.toLocaleString(undefined, {maximumFractionDigits:2})}<br>
+                            <strong>총 보유 수량:</strong> ${totalQty}주<br>
+                            <strong>총 매수 금액:</strong> ${getCurrency()}${totalAmt.toLocaleString()}`;
+
+        saveHistory('일반 물타기', avgPrice, totalQty, totalAmt, {op, oq, np, nq});
+    }
+
+    // 2. 적립식 매수 (기존 보유량 연동 로직 추가)
+    function calcDaily() {
+        const oldP = parseFloat(document.getElementById('d_old_price').value) || 0;
+        const oldQ = parseFloat(document.getElementById('d_old_qty').value) || 0;
+        const amt = parseFloat(document.getElementById('d_amount').value) || 0;
+        const days = parseFloat(document.getElementById('d_days').value) || 0;
+        const avgP = parseFloat(document.getElementById('d_avg_price').value) || 0;
+
+        if (avgP === 0 && (amt * days) > 0) return alert("예상 체결 단가를 0 초과로 입력하십시오.");
+
+        const oldAmt = oldP * oldQ;
+        const newAmt = amt * days;
+        const newQty = avgP > 0 ? newAmt / avgP : 0;
+        
+        const totalAmt = oldAmt + newAmt;
+        const totalQty = oldQ + newQty;
+        
+        if (totalQty === 0) return alert("계산할 수량이 없습니다.");
+        const finalAvgPrice = totalAmt / totalQty;
+
+        const resBox = document.getElementById('d_result');
+        resBox.style.display = 'block';
+        resBox.innerHTML = `<strong>종목명:</strong> ${getStockName()}<br>
+                            <strong>최종 평단가:</strong> ${getCurrency()}${finalAvgPrice.toLocaleString(undefined, {maximumFractionDigits:2})}<br>
+                            <strong>총 확보 수량:</strong> ${totalQty.toLocaleString(undefined, {maximumFractionDigits:4})}주<br>
+                            <strong>총 누적 금액:</strong> ${getCurrency()}${totalAmt.toLocaleString()}`;
+
+        saveHistory('적립식 매수', finalAvgPrice, totalQty, totalAmt, {oldP, oldQ, amt, days, avgP});
+    }
+
+    // 3. 분할 매수 시뮬레이션
+    function addSplitRow(price = '', qty = '') {
+        splitCount++;
+        const tr = document.createElement('tr');
+        tr.id = `split_row_${splitCount}`;
+        tr.innerHTML = `
+            <td>${splitCount}회차</td>
+            <td><input type="number" class="s_price" value="${price}" min="0"></td>
+            <td><input type="number" class="s_qty" value="${qty}" min="0"></td>
+            <td><button class="action-btn delete-btn" onclick="document.getElementById('split_row_${splitCount}').remove()">X</button></td>
+        `;
+        document.getElementById('split_body').appendChild(tr);
+    }
+
+    // 10회차 자동 생성 로직 (수학적 복리 하락 적용)
+    function generateAutoSplit() {
+        const initialPrice = parseFloat(document.getElementById('auto_price').value);
+        const dropRate = parseFloat(document.getElementById('auto_rate').value) || 0;
+        const qty = parseFloat(document.getElementById('auto_qty').value) || 0;
+
+        if (isNaN(initialPrice) || initialPrice <= 0) return alert("최초 진입 단가를 정확히 입력하십시오.");
+        
+        document.getElementById('split_body').innerHTML = ''; 
+        splitCount = 0;
+
+        for (let i = 0; i < 10; i++) {
+            // 하락률 누적 계산 (예: 1회차는 원금, 2회차는 원금 * (1 - 하락률), 3회차는 원금 * (1 - 하락률)^2)
+            const calculatedPrice = initialPrice * Math.pow(1 - (dropRate / 100), i);
+            
+            // 소수점 2자리까지만 표현하여 데이터 렌더링
+            addSplitRow(calculatedPrice.toFixed(2), qty);
+        }
+    }
+
+    function calcSplitAndDraw() {
+        const prices = document.querySelectorAll('.s_price');
+        const qtys = document.querySelectorAll('.s_qty');
+        let totalAmt = 0;
+        let totalQty = 0;
+        let rawRecords = [];
+
+        for (let i = 0; i < prices.length; i++) {
+            const p = parseFloat(prices[i].value) || 0;
+            const q = parseFloat(qtys[i].value) || 0;
+            if (p > 0 && q > 0) {
+                totalAmt += (p * q);
+                totalQty += q;
+                rawRecords.push({ p, q });
+            }
+        }
+
+        if (totalQty === 0) return alert("유효한 매수 단가와 수량을 입력하십시오.");
+        const avgPrice = totalAmt / totalQty;
+
+        const resBox = document.getElementById('s_result');
+        resBox.style.display = 'block';
+        resBox.innerHTML = `<strong>종목명:</strong> ${getStockName()}<br>
+                            <strong>최종 평단가:</strong> ${getCurrency()}${avgPrice.toLocaleString(undefined, {maximumFractionDigits:2})}<br>
+                            <strong>총 보유 수량:</strong> ${totalQty}주<br>
+                            <strong>총 매수 금액:</strong> ${getCurrency()}${totalAmt.toLocaleString()}`;
+
+        saveHistory('분할 매수', avgPrice, totalQty, totalAmt, {records: rawRecords});
+        drawCanvasChart(rawRecords, avgPrice);
+    }
+
+    function drawCanvasChart(data, avgPrice) {
+        const canvas = document.getElementById('chartCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.style.display = 'block';
+        
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = rect.width * dpr;
+        canvas.height = 250 * dpr;
+        ctx.scale(dpr, dpr);
+
+        const width = rect.width;
+        const height = 250;
+        const padding = 40;
+
+        ctx.clearRect(0, 0, width, height);
+        const maxPrice = Math.max(...data.map(d => d.p), avgPrice) * 1.1;
+        const barWidth = Math.min(30, (width - padding * 2) / data.length - 10);
+        const spacing = (width - padding * 2) / data.length;
+
+        data.forEach((item, index) => {
+            const x = padding + (index * spacing) + (spacing / 2) - (barWidth / 2);
+            const barHeight = (item.p / maxPrice) * (height - padding * 2);
+            const y = height - padding - barHeight;
+
+            ctx.fillStyle = '#3498db';
+            ctx.fillRect(x, y, barWidth, barHeight);
+            ctx.fillStyle = '#333';
+            ctx.font = '11px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${item.q}주`, x + barWidth / 2, y - 5);
+            ctx.fillText(`${index + 1}회차`, x + barWidth / 2, height - padding + 15);
+        });
+
+        const avgY = height - padding - ((avgPrice / maxPrice) * (height - padding * 2));
+        ctx.beginPath();
+        ctx.moveTo(padding, avgY);
+        ctx.lineTo(width - padding, avgY);
+        ctx.strokeStyle = '#e74c3c';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#e74c3c';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText(`평단가: ${avgPrice.toLocaleString(undefined, {maximumFractionDigits:0})}`, width - padding, avgY - 10);
+    }
+
+    // 4. 내역 관리
+    function renderHistory() {
+        const tbody = document.getElementById('history_body');
+        tbody.innerHTML = '';
+        historyData.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${item.date}</td>
+                <td><strong>${item.stockName}</strong></td>
+                <td>${item.type}</td>
+                <td>${item.avgPrice.toLocaleString(undefined, {maximumFractionDigits:2})}</td>
+                <td>${item.totalQty.toLocaleString(undefined, {maximumFractionDigits:2})}</td>
+                <td>
+                    <button class="action-btn edit-btn" onclick="editHistory(${item.id})">수정</button>
+                    <button class="action-btn delete-btn" onclick="deleteHistory(${item.id})">삭제</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function deleteHistory(id) {
+        historyData = historyData.filter(h => h.id !== id);
+        renderHistory();
+    }
+
+    function editHistory(id) {
+        const record = historyData.find(h => h.id === id);
+        if(!record) return;
+
+        currentEditId = id;
+        document.getElementById('edit-indicator').style.display = 'block';
+        document.getElementById('stock_name').value = record.stockName !== '미지정' ? record.stockName : '';
+
+        if (record.type === '일반 물타기') {
+            document.getElementById('n_old_price').value = record.rawData.op;
+            document.getElementById('n_old_qty').value = record.rawData.oq;
+            document.getElementById('n_new_price').value = record.rawData.np;
+            document.getElementById('n_new_qty').value = record.rawData.nq;
+            switchTab('normal');
+        } else if (record.type === '적립식 매수') {
+            document.getElementById('d_old_price').value = record.rawData.oldP;
+            document.getElementById('d_old_qty').value = record.rawData.oldQ;
+            document.getElementById('d_amount').value = record.rawData.amt;
+            document.getElementById('d_days').value = record.rawData.days;
+            document.getElementById('d_avg_price').value = record.rawData.avgP;
+            switchTab('daily');
+        } else if (record.type === '분할 매수') {
+            document.getElementById('split_body').innerHTML = ''; 
+            splitCount = 0;
+            record.rawData.records.forEach(r => addSplitRow(r.p, r.q));
+            switchTab('split');
+            document.getElementById('chartCanvas').style.display = 'none';
+            document.getElementById('s_result').style.display = 'none';
+        }
+    }
+
+    // 초기 실행 시 분할매수 10회차를 기본으로 렌더링하도록 설정
+    window.onload = function() { 
+        for(let i=0; i<10; i++) {
+            addSplitRow();
+        }
+    };
+</script>
+
+</body>
+</html>
